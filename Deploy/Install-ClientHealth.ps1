@@ -441,6 +441,40 @@ function Copy-SourceFiles {
     Write-Host "  Source files copied to: $TargetPath" -ForegroundColor Green
 }
 
+function Enter-CMSiteDrive {
+    # The console can save one site code for two servers, so the drive that exists can name the other one. The caller
+    # changes nothing unless this function returns: the drive names the server that was asked for and the site answers.
+    param(
+        [Parameter(Mandatory)][string]$SiteCode,
+        [Parameter(Mandatory)][string]$Server
+    )
+    $wanted = $Server.Trim().TrimEnd('\', '.')
+    $previous = Get-Location
+    try {
+        $drive = Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue
+        if ($drive -and ([string]$drive.Root).Trim().TrimEnd('\', '.') -ne $wanted) {
+            if ($previous.Drive.Name -eq $SiteCode) {
+                Set-Location -Path $env:SystemRoot
+                $previous = Get-Location
+            }
+            Remove-PSDrive -Name $SiteCode -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
+            $drive = $null
+        }
+        if (-not $drive) {
+            New-PSDrive -Name $SiteCode -PSProvider CMSite -Root $wanted -Scope Global -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
+        }
+        Set-Location -Path "${SiteCode}:\" -ErrorAction Stop
+        $root = ([string](Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction Stop).Root).Trim().TrimEnd('\', '.')
+        if ($root -ne $wanted) { throw "The drive ${SiteCode}: names the server '$root'." }
+        if (-not (Get-CMSite -SiteCode $SiteCode -ErrorAction Stop)) { throw "The server returns no site $SiteCode." }
+    }
+    catch {
+        Set-Location -Path $previous.Path
+        throw "Cannot use site $SiteCode on $wanted. Nothing was changed. $($_.Exception.Message)"
+    }
+    Write-Host "Site $SiteCode on $wanted."
+}
+
 function New-MECMObjects {
     <#
     .SYNOPSIS
@@ -460,15 +494,16 @@ function New-MECMObjects {
     if (-not (Test-Path $cmModule)) {
         throw "ConfigurationManager module not found. Is the MECM admin console installed?"
     }
-    Import-Module $cmModule -ErrorAction Stop
-
-    # Switch to CM drive
-    $cmDrive = "${SiteCode}:"
-    if (-not (Get-PSDrive -Name $SiteCode -ErrorAction SilentlyContinue)) {
-        New-PSDrive -Name $SiteCode -PSProvider CMSite -Root $SiteServer | Out-Null
+    # The module makes a site drive for each saved connection of the console while it loads. Two saved
+    # connections of one site give "A drive with the name '<code>' already exists". That error must not
+    # stop the work. The cmdlets decide.
+    Import-Module $cmModule -ErrorAction SilentlyContinue -ErrorVariable importErrors
+    if (-not (Get-Command -Name Get-CMSite -ErrorAction SilentlyContinue)) {
+        throw ('The ConfigurationManager module did not load from {0}. {1}' -f $cmModule, (@($importErrors) -join '; '))
     }
+
     $originalLocation = Get-Location
-    Set-Location $cmDrive
+    Enter-CMSiteDrive -SiteCode $SiteCode -Server $SiteServer
 
     try {
         # ── Package + Program ──

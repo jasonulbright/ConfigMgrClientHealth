@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+- The setup wizard creates the site objects when the ConfigMgr console saved one site twice.
+- The setup wizard writes only to the site server you name. It replaces a site drive that names another server.
+
 ## [0.8.4] - 2026-10-01
 
 113 changes since 0.8.3, including 14 new client health checks.

@@ -350,6 +350,7 @@ Describe 'New-MECMObjects' {
             function global:Get-CMBaselineDeployment { [CmdletBinding()] param($Name, $CollectionName, [switch]$Fast) }
             function global:Set-CMPackageDeployment { [CmdletBinding()] param($PackageId, $StandardProgramName, $CollectionName, $RerunBehavior, $SoftwareInstallation) }
             function global:Set-CMComplianceSettingScript { [CmdletBinding()] param($InputObject, $SettingName, $DiscoveryScriptLanguage, $DiscoveryScriptText, $RemediationScriptLanguage, $RemediationScriptText, $Is64Bit) }
+            function global:Get-CMSite { [CmdletBinding()] param($SiteCode) $SiteCode }
             $script:SavedAdminUiPath = $env:SMS_ADMIN_UI_PATH
             $env:SMS_ADMIN_UI_PATH = Join-Path $TestDrive 'AdminConsole\bin\i386'
         }
@@ -362,7 +363,7 @@ Describe 'New-MECMObjects' {
         BeforeEach {
             Mock Test-Path { $true }
             Mock Import-Module { }
-            Mock Get-PSDrive { [pscustomobject]@{ Name = 'TST' } }
+            Mock Get-PSDrive { [pscustomobject]@{ Name = 'TST'; Root = 'cm.contoso.com' } }
             Mock Set-Location { }
             Mock Get-CMPackage { [pscustomobject]@{ PackageID = 'TST00001' } }
             Mock Get-CMProgram { [pscustomobject]@{ ProgramName = 'Deploy' } }
