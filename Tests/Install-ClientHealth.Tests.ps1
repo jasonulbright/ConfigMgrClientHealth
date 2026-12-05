@@ -351,6 +351,10 @@ Describe 'New-MECMObjects' {
             function global:Set-CMPackageDeployment { [CmdletBinding()] param($PackageId, $StandardProgramName, $CollectionName, $RerunBehavior, $SoftwareInstallation) }
             function global:Set-CMComplianceSettingScript { [CmdletBinding()] param($InputObject, $SettingName, $DiscoveryScriptLanguage, $DiscoveryScriptText, $RemediationScriptLanguage, $RemediationScriptText, $Is64Bit) }
             function global:Get-CMSite { [CmdletBinding()] param($SiteCode) $SiteCode }
+            function global:Invoke-CMWmiQuery {
+                [CmdletBinding(SupportsShouldProcess)] param($Query)
+                if ($PSCmdlet.ShouldProcess($Query)) { [pscustomobject]@{ ThisSiteCode = 'TST' } }
+            }
             $script:SavedAdminUiPath = $env:SMS_ADMIN_UI_PATH
             $env:SMS_ADMIN_UI_PATH = Join-Path $TestDrive 'AdminConsole\bin\i386'
         }
