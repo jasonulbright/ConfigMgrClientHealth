@@ -459,7 +459,7 @@ function Enter-CMSiteDrive {
             $old = [string]$drive.Root
             if ($previous.Drive.Name -eq $SiteCode) { Set-Location -LiteralPath $env:SystemRoot }
             Remove-PSDrive -Name $SiteCode -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
-            $script:ReplacedSiteDrive = [pscustomobject]@{ Name = $SiteCode; Root = $old; Server = $wanted }
+            $script:ReplacedSiteDrive = [pscustomobject]@{ Name = $SiteCode; Root = $old; Description = [string]$drive.Description; Server = $wanted }
             Write-Warning "The drive ${SiteCode}: names $old. It names $wanted until this script ends."
             $drive = $null
         }
@@ -504,7 +504,7 @@ function Exit-CMSiteDrive {
         if (Get-PSDrive -Name $code -PSProvider CMSite -ErrorAction SilentlyContinue) {
             Remove-PSDrive -Name $code -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
         }
-        New-PSDrive -Name $code -PSProvider CMSite -Root $replaced.Root -Scope Global -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
+        New-PSDrive -Name $code -PSProvider CMSite -Root $replaced.Root -Description $replaced.Description -Scope Global -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
         Write-Host "The drive ${code}: names $($replaced.Root) again."
     }
     catch {

@@ -14,7 +14,7 @@ BeforeAll {
             [void]$shell.AddScript({
                     param($Functions, $DriveRoot, $Server, $Current, $NewFailsFor, $NoSite, $End)
                     $global:Calls = New-Object System.Collections.Generic.List[string]
-                    $global:Drive = if ($DriveRoot) { [pscustomobject]@{ Name = 'ZZQ'; Root = $DriveRoot } }
+                    $global:Drive = if ($DriveRoot) { [pscustomobject]@{ Name = 'ZZQ'; Root = $DriveRoot; Description = 'the console drive' } }
                     $global:Current = $Current
                     $global:NewFailsFor = @($NewFailsFor)
                     $global:NoSite = $NoSite
@@ -24,9 +24,9 @@ BeforeAll {
                         $global:Calls.Add("remove $($global:Drive.Root)"); $global:Drive = $null
                     }
                     function global:New-PSDrive {
-                        [CmdletBinding(SupportsShouldProcess)] param($Name, $PSProvider, $Root, $Scope)
+                        [CmdletBinding(SupportsShouldProcess)] param($Name, $PSProvider, $Root, $Description, $Scope)
                         if ($global:NewFailsFor -contains $Root) { throw "The server $Root does not answer." }
-                        $global:Calls.Add("new $Root $Scope"); $global:Drive = [pscustomobject]@{ Name = $Name; Root = $Root }
+                        $global:Calls.Add("new $Root $Scope"); $global:Drive = [pscustomobject]@{ Name = $Name; Root = $Root; Description = $Description }
                     }
                     function global:Set-Location {
                         [CmdletBinding()] param([Parameter(Position = 0)]$Path, $LiteralPath)
@@ -43,7 +43,7 @@ BeforeAll {
                     try { Enter-CMSiteDrive -SiteCode 'ZZQ' -Server $Server; $failure = '' }
                     catch { $failure = $_.Exception.Message }
                     if ($End -and -not $failure) { Exit-CMSiteDrive }
-                    [pscustomobject]@{ Failure = $failure; Calls = @($global:Calls); Root = [string]$global:Drive.Root; Current = $global:Current }
+                    [pscustomobject]@{ Failure = $failure; Calls = @($global:Calls); Root = [string]$global:Drive.Root; Description = [string]$global:Drive.Description; Current = $global:Current }
                 }).AddArgument($script:Reference + "`n" + $script:ExitReference).AddArgument($DriveRoot).AddArgument($Server).AddArgument($Current).AddArgument($NewFailsFor).AddArgument([bool]$NoSite).AddArgument([bool]$End)
             return @($shell.Invoke())[0]
         }
@@ -76,10 +76,11 @@ Describe 'The drive step' {
         $r.Calls | Should -Be @("remove $Root", "warn The drive ZZQ: names $Root. It names $Server until this script ends.", "new $Server Global", 'go ZZQ:\', "say Site ZZQ on $Server.")
     }
 
-    It 'puts the replaced drive back at the end' {
+    It 'puts the replaced drive back at the end, with its description' {
         $r = Invoke-DriveStep -DriveRoot 'oldcm' -Server 'newcm' -End
         @($r.Calls | Select-Object -Last 4) | Should -Be @("go $env:SystemRoot", 'remove newcm', 'new oldcm Global', 'say The drive ZZQ: names oldcm again.')
         $r.Root | Should -Be 'oldcm'
+        $r.Description | Should -Be 'the console drive'
     }
 
     It 'warns with both servers when the drive cannot be put back at the end' {
