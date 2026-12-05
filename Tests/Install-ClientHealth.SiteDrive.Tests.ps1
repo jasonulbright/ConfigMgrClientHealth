@@ -7,14 +7,67 @@ BeforeAll {
     $script:Reference = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Enter-CMSiteDrive' }, $true).Extent.Text
     $script:ExitReference = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Exit-CMSiteDrive' }, $true).Extent.Text
 
-    function script:Invoke-DriveStep {
-        param([string]$DriveRoot, [string]$Server, [string]$Current = 'C', [string[]]$NewFailsFor = @(), [switch]$NoSite, [switch]$End)
+    function script:Get-ScriptAst {
+        param([string]$Path)
+        [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+    }
+
+    function script:Invoke-ScriptEnd {
+        # Runs the finally block of a script after its drive step replaced a drive, with the first location on that drive.
+        param([string]$Path, [switch]$RestoreFails)
+        $try = (Get-ScriptAst -Path $Path).Find({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $n.Finally -and $n.Finally.Extent.Text -match '(?m)^\s*Exit-CMSiteDrive\s*$' }, $true)
         $shell = [powershell]::Create()
         try {
             [void]$shell.AddScript({
-                    param($Functions, $DriveRoot, $Server, $Current, $NewFailsFor, $NoSite, $End)
+                    param($Functions, $End, $RestoreFails)
                     $global:Calls = New-Object System.Collections.Generic.List[string]
-                    $global:Drive = if ($DriveRoot) { [pscustomobject]@{ Name = 'ZZQ'; Root = $DriveRoot; Description = 'the console drive' } }
+                    $global:Drive = [pscustomobject]@{ Name = 'ZZQ'; Root = 'newcm' }
+                    $global:RestoreFails = $RestoreFails
+                    function global:Get-PSDrive { [CmdletBinding()] param($Name, $PSProvider) $global:Drive }
+                    function global:Remove-PSDrive { [CmdletBinding(SupportsShouldProcess)] param($Name, [switch]$Force) $global:Drive = $null }
+                    function global:New-PSDrive {
+                        [CmdletBinding(SupportsShouldProcess)] param($Name, $PSProvider, $Root, $Description, $Scope, $Credential)
+                        if ($global:RestoreFails) { throw "The server $Root does not answer." }
+                        $global:Drive = [pscustomobject]@{ Name = $Name; Root = $Root }
+                    }
+                    function global:Test-Path { [CmdletBinding()] param([Parameter(Position = 0)]$Path, $LiteralPath) -not ("$LiteralPath$Path" -like 'ZZQ:*' -and -not $global:Drive) }
+                    function global:Set-Location {
+                        [CmdletBinding()] param([Parameter(Position = 0)]$Path, $LiteralPath)
+                        $target = "$LiteralPath$Path"
+                        if ($target -like 'ZZQ:*' -and -not $global:Drive) { throw "Cannot find drive. A drive with the name 'ZZQ' does not exist." }
+                        $global:Calls.Add("go $target")
+                    }
+                    function global:Get-Location { [pscustomobject]@{ Drive = [pscustomobject]@{ Name = 'ZZQ' }; Path = 'ZZQ:\' } }
+                    function global:Write-Host { param([Parameter(Position = 0)]$Object) $global:Calls.Add("say $Object") }
+                    function global:Write-Warning { param([Parameter(Position = 0)]$Message) $global:Calls.Add("warn $Message") }
+                    . ([scriptblock]::Create($Functions))
+                    $script:ReplacedSiteDrive = [pscustomobject]@{ Name = 'ZZQ'; Root = 'oldcm'; Description = ''; Credential = [System.Management.Automation.PSCredential]::Empty; Server = 'newcm' }
+                    $originalLocation = [pscustomobject]@{ Path = 'ZZQ:\DeviceCollection' }
+                    $objOriginalLocation = $originalLocation
+                    $AssumeConnected = $false
+                    $ErrorActionPreference = 'Stop'
+                    $failure = ''
+                    try { . ([scriptblock]::Create(". $End")) }
+                    catch { $failure = $_.Exception.Message }
+                    [pscustomobject]@{ Failure = $failure; Calls = @($global:Calls) }
+                }).AddArgument($script:Reference + "`n" + $script:ExitReference).AddArgument($try.Finally.Extent.Text).AddArgument([bool]$RestoreFails)
+            return @($shell.Invoke())[0]
+        }
+        finally { $shell.Dispose() }
+    }
+
+    function script:Invoke-DriveStep {
+        param([string]$DriveRoot, [string]$Server, [string]$Current = 'C', [string[]]$NewFailsFor = @(), [switch]$NoSite, [switch]$End, [switch]$WithCredential, [switch]$Gone)
+        $shell = [powershell]::Create()
+        try {
+            [void]$shell.AddScript({
+                    param($Functions, $DriveRoot, $Server, $Current, $NewFailsFor, $NoSite, $End, $WithCredential, $Gone)
+                    $global:Calls = New-Object System.Collections.Generic.List[string]
+                    $global:Credentials = New-Object System.Collections.Generic.List[string]
+                    $global:Gone = $Gone
+                    $credential = [System.Management.Automation.PSCredential]::Empty
+                    if ($WithCredential) { $credential = New-Object System.Management.Automation.PSCredential('contoso\zz-user', (New-Object System.Security.SecureString)) }
+                    $global:Drive = if ($DriveRoot) { [pscustomobject]@{ Name = 'ZZQ'; Root = $DriveRoot; Description = 'the console drive'; Credential = $credential } }
                     $global:Current = $Current
                     $global:NewFailsFor = @($NewFailsFor)
                     $global:NoSite = $NoSite
@@ -24,9 +77,15 @@ BeforeAll {
                         $global:Calls.Add("remove $($global:Drive.Root)"); $global:Drive = $null
                     }
                     function global:New-PSDrive {
-                        [CmdletBinding(SupportsShouldProcess)] param($Name, $PSProvider, $Root, $Description, $Scope)
+                        [CmdletBinding(SupportsShouldProcess)] param($Name, $PSProvider, $Root, $Description, $Scope, $Credential)
                         if ($global:NewFailsFor -contains $Root) { throw "The server $Root does not answer." }
-                        $global:Calls.Add("new $Root $Scope"); $global:Drive = [pscustomobject]@{ Name = $Name; Root = $Root; Description = $Description }
+                        $global:Credentials.Add("$Root $(if ($PSBoundParameters.ContainsKey('Credential')) { $Credential.UserName } else { '-' })")
+                        $global:Calls.Add("new $Root $Scope"); $global:Drive = [pscustomobject]@{ Name = $Name; Root = $Root; Description = $Description; Credential = $Credential }
+                    }
+                    function global:Test-Path {
+                        [CmdletBinding()] param([Parameter(Position = 0)]$Path, $LiteralPath)
+                        $target = "$LiteralPath$Path"
+                        -not (($target -like 'ZZQ:*' -and -not $global:Drive) -or ($global:Gone -and $target -like 'C:*'))
                     }
                     function global:Set-Location {
                         [CmdletBinding()] param([Parameter(Position = 0)]$Path, $LiteralPath)
@@ -43,8 +102,8 @@ BeforeAll {
                     try { Enter-CMSiteDrive -SiteCode 'ZZQ' -Server $Server; $failure = '' }
                     catch { $failure = $_.Exception.Message }
                     if ($End -and -not $failure) { Exit-CMSiteDrive }
-                    [pscustomobject]@{ Failure = $failure; Calls = @($global:Calls); Root = [string]$global:Drive.Root; Description = [string]$global:Drive.Description; Current = $global:Current }
-                }).AddArgument($script:Reference + "`n" + $script:ExitReference).AddArgument($DriveRoot).AddArgument($Server).AddArgument($Current).AddArgument($NewFailsFor).AddArgument([bool]$NoSite).AddArgument([bool]$End)
+                    [pscustomobject]@{ Failure = $failure; Calls = @($global:Calls); Root = [string]$global:Drive.Root; Description = [string]$global:Drive.Description; Current = $global:Current; Credentials = @($global:Credentials) }
+                }).AddArgument($script:Reference + "`n" + $script:ExitReference).AddArgument($DriveRoot).AddArgument($Server).AddArgument($Current).AddArgument($NewFailsFor).AddArgument([bool]$NoSite).AddArgument([bool]$End).AddArgument([bool]$WithCredential).AddArgument([bool]$Gone)
             return @($shell.Invoke())[0]
         }
         finally { $shell.Dispose() }
@@ -87,6 +146,27 @@ Describe 'The drive step' {
         $r = Invoke-DriveStep -DriveRoot 'oldcm' -Server 'newcm' -NewFailsFor 'oldcm' -End
         $r.Failure | Should -BeNullOrEmpty
         $r.Calls[-1] | Should -BeLike 'warn The drive ZZQ: named oldcm before this script used newcm. It was not restored.*does not answer*'
+    }
+
+    It 'puts the replaced drive back with its credential' {
+        $r = Invoke-DriveStep -DriveRoot 'oldcm' -Server 'newcm' -End -WithCredential
+        $r.Credentials | Should -Be @('newcm -', 'oldcm contoso\zz-user')
+    }
+
+    It 'passes no credential when the replaced drive has none' {
+        $r = Invoke-DriveStep -DriveRoot 'oldcm' -Server 'newcm' -End
+        $r.Credentials | Should -Be @('newcm -', 'oldcm -')
+    }
+
+    It 'gives the credential back when the other server cannot be reached' {
+        $r = Invoke-DriveStep -DriveRoot 'oldcm' -Server 'newcm' -NewFailsFor 'newcm' -WithCredential
+        $r.Credentials | Should -Be @('oldcm contoso\zz-user')
+    }
+
+    It 'keeps its own error when the first location is not there any more' {
+        $r = Invoke-DriveStep -DriveRoot 'oldcm' -Server 'newcm' -NewFailsFor 'newcm' -Gone
+        $r.Failure | Should -BeLike 'Cannot use site ZZQ on newcm. Nothing was changed.*'
+        @($r.Calls -like 'go C:*') | Should -BeNullOrEmpty
     }
 
     It 'leaves the drive before it removes it' {
@@ -132,6 +212,21 @@ Describe 'The drive step' {
         $r = Invoke-DriveStep -DriveRoot 'newcm' -Server 'newcm' -NoSite
         @($r.Calls -match '^(new|remove) ') | Should -BeNullOrEmpty
         $r.Root | Should -Be 'newcm'
+    }
+}
+
+Describe 'The end of the wizard' {
+    It 'goes back to the first location after it put the drive back' {
+        $r = Invoke-ScriptEnd -Path $script:Installer
+        $r.Failure | Should -BeNullOrEmpty
+        $r.Calls[-1] | Should -Be 'go ZZQ:\DeviceCollection'
+    }
+
+    It 'ends without a second error when the drive cannot be put back' {
+        $r = Invoke-ScriptEnd -Path $script:Installer -RestoreFails
+        $r.Failure | Should -BeNullOrEmpty
+        $r.Calls[-1] | Should -BeLike 'warn The drive ZZQ: named oldcm before this script used newcm. It was not restored.*'
+        @($r.Calls -like 'go ZZQ:*') | Should -BeNullOrEmpty
     }
 }
 

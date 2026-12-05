@@ -5,7 +5,7 @@
 ### Fixes
 - The setup wizard creates the site objects when the ConfigMgr console saved one site twice.
 - The setup wizard writes only to the site server you name. It replaces a site drive that names another server.
-- The setup wizard puts back a site drive that it replaced, and warns with both server names.
+- The setup wizard puts back a site drive that it replaced, with its credential, and warns with both server names.
 
 ## [0.8.4] - 2026-10-01
 
