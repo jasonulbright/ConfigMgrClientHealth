@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Security
+- Updated the API packages to fix a security problem in Windows authentication.
+
 ### Fixes
 - The setup wizard creates the site objects when the ConfigMgr console saved one site twice.
 - The setup wizard writes only to the site server you name. It replaces a site drive that names another server.
