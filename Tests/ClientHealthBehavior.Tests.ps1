@@ -280,6 +280,64 @@ Describe 'Break scripts' {
         $valueName | Should -Not -BeNullOrEmpty
         Get-Content (Join-Path $PSScriptRoot "BreakScripts\$File") -Raw | Should -Match ([regex]::Escape("-Name '$valueName'"))
     }
+
+    It 'Every script that changes the client refuses to run without the lab flag' {
+        $unguarded = Get-ChildItem (Join-Path $PSScriptRoot 'BreakScripts') -Filter '*.ps1' |
+            Where-Object { $_.Name -ne 'Get-HealthState.ps1' } |
+            Where-Object { (Get-Content $_.FullName -Raw) -notmatch [regex]::Escape("if (`$env:YOURLAB -ne 'true')") } |
+            Select-Object -ExpandProperty Name
+        $unguarded | Should -BeNullOrEmpty
+    }
+
+    It 'Break-All runs every repairable break script, and only existing ones' {
+        $folder = Join-Path $PSScriptRoot 'BreakScripts'
+        $listed = @([regex]::Matches((Get-Content (Join-Path $folder 'Break-All.ps1') -Raw), "'(Break-[A-Za-z]+\.ps1)'") | ForEach-Object { $_.Groups[1].Value })
+        $reportOnly = 'Break-TlsConfiguration.ps1', 'Break-DeliveryOptimization.ps1'
+        $expected = @(Get-ChildItem $folder -Filter 'Break-*.ps1' | Where-Object { $_.Name -ne 'Break-All.ps1' -and $reportOnly -notcontains $_.Name } | Select-Object -ExpandProperty Name)
+        @($listed | Where-Object { -not (Test-Path (Join-Path $folder $_)) }) | Should -BeNullOrEmpty
+        @($expected | Where-Object { $listed -notcontains $_ }) | Should -BeNullOrEmpty
+        @($listed | Where-Object { $reportOnly -contains $_ }) | Should -BeNullOrEmpty
+    }
+
+    It 'The README lists every script in the BreakScripts folder' {
+        $readme = Get-Content (Join-Path $PSScriptRoot '..\README.md') -Raw
+        $missing = Get-ChildItem (Join-Path $PSScriptRoot 'BreakScripts') -Filter '*.ps1' |
+            Where-Object { $readme -notmatch [regex]::Escape("| ``$($_.Name)`` |") } |
+            Select-Object -ExpandProperty Name
+        $missing | Should -BeNullOrEmpty
+    }
+
+    It '<File> uses the CcmEval task that Test-CcmEvalTask reads' -ForEach @(
+        @{ File = 'Break-CcmEvalTask.ps1' }
+        @{ File = 'Restore-Breaks.ps1' }
+        @{ File = 'Get-HealthState.ps1' }
+    ) {
+        $match = [regex]::Match((Get-FunctionSource 'Test-CcmEvalTask'), "-TaskPath '[^']+' -TaskName '[^']+'")
+        $match.Success | Should -BeTrue
+        Get-Content (Join-Path $PSScriptRoot "BreakScripts\$File") -Raw | Should -Match ([regex]::Escape($match.Value))
+    }
+
+    It '<File> uses the policy key and value that Test-WindowsUpdateSource removes' -ForEach @(
+        @{ File = 'Break-WindowsUpdateSource.ps1' }
+        @{ File = 'Restore-Breaks.ps1' }
+    ) {
+        $source = Get-FunctionSource 'Test-WindowsUpdateSource'
+        $key = [regex]::Match($source, "\`$policyKey = '([^']+)'").Groups[1].Value
+        $key | Should -Not -BeNullOrEmpty
+        $source | Should -Match ([regex]::Escape("Remove-ItemProperty -Path `$policyKey -Name 'UseUpdateClassPolicySource'"))
+        $text = Get-Content (Join-Path $PSScriptRoot "BreakScripts\$File") -Raw
+        $text | Should -Match ([regex]::Escape("`$policyKey = '$key'"))
+        $text | Should -Match ([regex]::Escape("-Name 'UseUpdateClassPolicySource'"))
+    }
+
+    It '<File> uses the policy value that Test-DeliveryOptimization reads' -ForEach @(
+        @{ File = 'Break-DeliveryOptimization.ps1' }
+        @{ File = 'Restore-Breaks.ps1' }
+    ) {
+        $key = [regex]::Match((Get-FunctionSource 'Test-DeliveryOptimization'), "Get-ItemProperty -LiteralPath '([^']+)'").Groups[1].Value
+        $key | Should -Not -BeNullOrEmpty
+        Get-Content (Join-Path $PSScriptRoot "BreakScripts\$File") -Raw | Should -Match ([regex]::Escape("'$key'"))
+    }
 }
 
 Describe 'Get-OperatingSystem' {
