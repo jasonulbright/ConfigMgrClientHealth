@@ -23,6 +23,14 @@ if ($au.UseWUServer -ne 1) {
     exit 0
 }
 
+$logDir = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global' -ErrorAction SilentlyContinue).LogDirectory
+if (-not $logDir) { $logDir = Join-Path $env:windir 'CCM\Logs' }
+$line = Select-String -LiteralPath (Join-Path $logDir 'CoManagementHandler.log') -Pattern "Merged value for setting 'CoManagementSettings_Capabilities' is '(\d+)'" -ErrorAction SilentlyContinue | Select-Object -Last 1
+if ($line -and ([int]$line.Matches[0].Groups[1].Value -band 0x10)) {
+    Write-Warning '[Break-WindowsUpdateSource] Intune owns the Windows Update workload. The health check skips this client, so nothing is changed.'
+    exit 0
+}
+
 Write-Host '[Break-WindowsUpdateSource] Writing UseUpdateClassPolicySource to the wrong path...' -ForegroundColor Yellow
 New-ItemProperty -Path $policyKey -Name 'UseUpdateClassPolicySource' -Value 1 -PropertyType DWord -Force | Out-Null
 Write-Host "[Break-WindowsUpdateSource] Done. $policyKey\UseUpdateClassPolicySource = 1" -ForegroundColor Red

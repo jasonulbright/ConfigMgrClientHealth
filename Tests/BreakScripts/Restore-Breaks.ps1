@@ -1,12 +1,14 @@
 <#
 .SYNOPSIS
-    Reverses the break scripts that the health check reports but does not repair.
+    Reverses the break scripts for CcmEval task, Windows Update source, installer cache, TLS and Delivery Optimization.
 .DESCRIPTION
     Run after a test of Break-TlsConfiguration.ps1 or Break-DeliveryOptimization.ps1,
     or when a fix is turned off in the config (Fix = false, or NotifyOnly on the device).
     Also reverses Break-CcmEvalTask.ps1, Break-WindowsUpdateSource.ps1 and
     Break-InstallerCache.ps1 when the health check did not repair them.
-    Each step changes only a value that a break script sets.
+    Each step changes only a value that a break script sets. The TLS and Delivery
+    Optimization steps run only when the break script changed the value.
+    It does not reverse the other break scripts in this folder.
 .NOTES
     Run on a LAB endpoint only. Set $env:YOURLAB = 'true' first.
 #>
@@ -67,9 +69,13 @@ foreach ($file in $hidden) {
 }
 if ($hidden.Count -eq 0) { Write-Step 'Installer cache: no change.' $false }
 
+# Values that a break script changed. A break script that changed nothing leaves no marker.
+$marker = 'HKLM:\SOFTWARE\ConfigMgrClientHealthBreaks'
+$marked = Get-ItemProperty -LiteralPath $marker -ErrorAction SilentlyContinue
+
 # .NET strong crypto
 $netKey = 'HKLM:\SOFTWARE\Microsoft\.NETFramework\v4.0.30319'
-if ((Get-ItemProperty -LiteralPath $netKey -Name 'SchUseStrongCrypto' -ErrorAction SilentlyContinue).SchUseStrongCrypto -eq 0) {
+if ($marked.TlsConfiguration -eq 1 -and (Get-ItemProperty -LiteralPath $netKey -Name 'SchUseStrongCrypto' -ErrorAction SilentlyContinue).SchUseStrongCrypto -eq 0) {
     New-ItemProperty -LiteralPath $netKey -Name 'SchUseStrongCrypto' -Value 1 -PropertyType DWord -Force | Out-Null
     Write-Step "TLS: set $netKey\SchUseStrongCrypto to 1." $true
 }
@@ -77,8 +83,10 @@ else { Write-Step 'TLS: no change.' $false }
 
 # Delivery Optimization bypass mode
 $doKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
-if ((Get-ItemProperty -LiteralPath $doKey -Name 'DODownloadMode' -ErrorAction SilentlyContinue).DODownloadMode -eq 100) {
+if ($marked.DeliveryOptimization -eq 1 -and (Get-ItemProperty -LiteralPath $doKey -Name 'DODownloadMode' -ErrorAction SilentlyContinue).DODownloadMode -eq 100) {
     Remove-ItemProperty -LiteralPath $doKey -Name 'DODownloadMode' -ErrorAction SilentlyContinue
     Write-Step "Delivery Optimization: removed $doKey\DODownloadMode." $true
 }
 else { Write-Step 'Delivery Optimization: no change.' $false }
+
+if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Recurse -Force }

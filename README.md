@@ -734,7 +734,7 @@ Every break script checks for this flag and refuses to run without it.
 | `Break-TlsConfiguration.ps1` | Sets .NET `SchUseStrongCrypto` to 0 when it is 1 | .NET strong crypto finding (report only unless `TlsConfiguration.Fix` is true) |
 | `Break-DeliveryOptimization.ps1` | Sets the Delivery Optimization download mode policy to bypass (100) | Delivery Optimization bypass finding (report only) |
 | `Break-All.ps1` | Runs the 13 break scripts that the health check repairs, in sequence | Full end-to-end health check and remediation validation |
-| `Restore-Breaks.ps1` | Reverses the report-only breaks, and any break that the health check did not repair | Clean lab client after a test |
+| `Restore-Breaks.ps1` | Reverses the CcmEval task, Windows Update source, installer cache, TLS and Delivery Optimization breaks | Clean lab client after a test |
 | `Get-HealthState.ps1` | Read-only snapshot of current health state (safe to run anywhere) | Pre/post comparison to verify remediation worked |
 
 ### Testing Workflow
@@ -784,11 +784,11 @@ You should see red entries for everything you broke.
 .\Tests\BreakScripts\Get-HealthState.ps1
 ```
 
-Everything should be green again, except the report-only items (TLS and Delivery Optimization) and any check whose fix is off. Run `.\Tests\BreakScripts\Restore-Breaks.ps1` to reverse those. Some fixes are asynchronous: hardware inventory, for example, can take a second health run to show up, especially after a site code change. If something stays red, look in `ClientHealth.log` in the `LocalFiles` folder.
+Everything should be green again, except the report-only items (TLS and Delivery Optimization) and any check whose fix is off. Run `.\Tests\BreakScripts\Restore-Breaks.ps1` to reverse the CcmEval task, Windows Update source, installer cache, TLS and Delivery Optimization breaks. Repair the other breaks by hand. Some fixes are asynchronous: hardware inventory, for example, can take a second health run to show up, especially after a site code change. If something stays red, look in `ClientHealth.log` in the `LocalFiles` folder.
 
 ### What they don't break
 
-They don't touch disks, boot config, system files, DNS records, the WMI repository, or the client install. WMI repair and client reinstall are worth testing, but do that by hand on a VM you can roll back.
+They don't touch disks, boot config, system files (one exception: `Break-InstallerCache.ps1` renames a cached installer package in `%windir%\Installer`), DNS records, the WMI repository, or the client install. WMI repair and client reinstall are worth testing, but do that by hand on a VM you can roll back.
 
 ---
 

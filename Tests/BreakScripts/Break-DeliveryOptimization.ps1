@@ -23,6 +23,9 @@ if ($null -ne $current) {
 }
 
 if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+$marker = 'HKLM:\SOFTWARE\ConfigMgrClientHealthBreaks'
+if (-not (Test-Path -LiteralPath $marker)) { New-Item -Path $marker -Force | Out-Null }
+New-ItemProperty -LiteralPath $marker -Name 'DeliveryOptimization' -Value 1 -PropertyType DWord -Force | Out-Null
 Write-Host '[Break-DeliveryOptimization] Setting DODownloadMode to 100 (bypass)...' -ForegroundColor Yellow
 New-ItemProperty -LiteralPath $key -Name 'DODownloadMode' -Value 100 -PropertyType DWord -Force | Out-Null
 Write-Host "[Break-DeliveryOptimization] Done. $key\DODownloadMode = 100" -ForegroundColor Red
