@@ -13,6 +13,9 @@
 - The setup wizard removes a site drive that it made when it ends.
 - The setup wizard keeps a drive for the short or full form of the server name when confirmed.
 
+### New
+- Added lab break scripts for five more checks, and a script that reverses them.
+
 ## [0.8.4] - 2026-10-01
 
 113 changes since 0.8.3, including 14 new client health checks.

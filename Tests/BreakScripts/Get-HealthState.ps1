@@ -129,6 +129,44 @@ if (Test-Path $registryPol) {
 }
 else { Write-State 'registry.pol' 'Not found' 'OK' }
 
+# CcmEval task
+Write-Host '-- Client Tasks and Policy --' -ForegroundColor White
+$ccmEval = Get-ScheduledTask -TaskPath '\Microsoft\Configuration Manager\' -TaskName 'Configuration Manager Health Evaluation' -ErrorAction SilentlyContinue
+if ($ccmEval) {
+    $evalInfo = Get-ScheduledTaskInfo -InputObject $ccmEval -ErrorAction SilentlyContinue
+    $evalStatus = if ($ccmEval.State -eq 'Disabled') { 'Bad' } else { 'OK' }
+    Write-State 'CcmEval Task' "$($ccmEval.State), last run $($evalInfo.LastRunTime)" $evalStatus
+}
+else { Write-State 'CcmEval Task' 'Not found' 'Bad' }
+
+# Windows Update scan source value at the wrong path
+$wuPolicy = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -ErrorAction SilentlyContinue
+$wuAu = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -ErrorAction SilentlyContinue
+if ($wuAu.UseWUServer -ne 1) { Write-State 'WU Source' 'Not managed by WSUS' 'Info' }
+elseif ($wuPolicy -and $wuPolicy.PSObject.Properties['UseUpdateClassPolicySource']) { Write-State 'WU Source' 'UseUpdateClassPolicySource at wrong path' 'Bad' }
+else { Write-State 'WU Source' 'OK' 'OK' }
+
+# Delivery Optimization
+$doMode = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' -Name 'DODownloadMode' -ErrorAction SilentlyContinue).DODownloadMode
+$doService = Get-Service -Name DoSvc -ErrorAction SilentlyContinue
+if ($doService -and $doService.StartType -eq 'Disabled') { Write-State 'Delivery Optimization' 'Service disabled' 'Bad' }
+elseif ($doMode -eq 100) { Write-State 'Delivery Optimization' 'Bypass mode (100)' 'Bad' }
+else { Write-State 'Delivery Optimization' "Download mode $(if ($null -ne $doMode) { $doMode } else { 'not set by policy' })" 'OK' }
+
+# .NET strong crypto
+$strongCrypto = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\.NETFramework\v4.0.30319' -Name 'SchUseStrongCrypto' -ErrorAction SilentlyContinue).SchUseStrongCrypto
+Write-State '.NET Strong Crypto' $(if ($null -ne $strongCrypto) { $strongCrypto } else { 'Not set' }) $(if ($strongCrypto -eq 1) { 'OK' } else { 'Bad' })
+
+# Windows Installer cache of Microsoft Policy Platform
+$productRoot = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products'
+$policyPlatform = @(foreach ($key in @(Get-ChildItem -Path $productRoot -ErrorAction SilentlyContinue)) {
+    $props = Get-ItemProperty -Path (Join-Path $key.PSPath 'InstallProperties') -ErrorAction SilentlyContinue
+    if ($props -and $props.DisplayName -like 'Microsoft Policy Platform*') { $props }
+}) | Select-Object -First 1
+if (-not $policyPlatform) { Write-State 'Policy Platform Cache' 'Not installed' 'Warn' }
+elseif ($policyPlatform.LocalPackage -and (Test-Path -LiteralPath $policyPlatform.LocalPackage)) { Write-State 'Policy Platform Cache' 'Present' 'OK' }
+else { Write-State 'Policy Platform Cache' "Missing: $($policyPlatform.LocalPackage)" 'Bad' }
+
 # WMI
 Write-Host '-- WMI --' -ForegroundColor White
 try {

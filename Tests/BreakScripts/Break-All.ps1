@@ -1,10 +1,12 @@
 <#
 .SYNOPSIS
-    Runs all break scripts in sequence to create a fully broken client.
+    Runs the break scripts that the health check repairs, in sequence.
 .DESCRIPTION
     After running this, execute ConfigMgrClientHealth.ps1 and verify
     that every issue is detected and remediated. Use Get-HealthState.ps1
-    before and after to compare.
+    before and after to compare. Break-TlsConfiguration.ps1 and
+    Break-DeliveryOptimization.ps1 are not included: the health check
+    only reports them, and Restore-Breaks.ps1 reverses them.
 .NOTES
     Run on a LAB endpoint only. Set $env:YOURLAB = 'true' first.
 #>
@@ -33,7 +35,10 @@ $scripts = @(
     'Break-HWInventory.ps1',
     'Break-WUAHandler.ps1',
     'Break-ComplianceState.ps1',
-    'Break-LastRun.ps1'
+    'Break-LastRun.ps1',
+    'Break-CcmEvalTask.ps1',
+    'Break-WindowsUpdateSource.ps1',
+    'Break-InstallerCache.ps1'
 )
 
 foreach ($script in $scripts) {
