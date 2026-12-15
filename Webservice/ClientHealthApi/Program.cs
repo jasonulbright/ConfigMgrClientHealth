@@ -66,7 +66,7 @@ RouteHandlerBuilder Secure(RouteHandlerBuilder route, string policy) =>
     requireAuthentication ? route.RequireAuthorization(policy) : route;
 
 // Health check endpoint
-app.MapGet("/", () => Results.Ok(new { Status = "OK", Version = "0.8.4", Timestamp = DateTime.UtcNow }));
+app.MapGet("/", () => Results.Ok(new { Status = "OK", Version = "0.8.5", Timestamp = DateTime.UtcNow }));
 
 // GET /api/Clients/{hostname}
 Secure(app.MapGet("/api/Clients/{hostname}", async (string hostname, ClientHealthDbContext db) =>

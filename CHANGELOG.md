@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-14
+
+### Upgrading
+- Run the setup wizard again, or publish the API again, to install the updated API.
+
 ### Security
 - Updated the API packages to fix a security problem in Windows authentication.
 

@@ -50,7 +50,7 @@ param(
 
 Begin {
     # ConfigMgr Client Health Version
-    $Version = '0.8.4'
+    $Version = '0.8.5'
     $script:JsonConfig = $null
     $script:ConfigRawToCache = $null
     $script:ClientReinstalledThisRun = $false
